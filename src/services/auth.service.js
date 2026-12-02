@@ -146,7 +146,7 @@ async function verifyOtp(email, otpCode) {
   );
 
   const verifiedUser = updateResult.rows[0];
-  const token = generateToken(verifiedUser.id);
+  const token = generateToken(verifiedUser.id, verifiedUser.token_version);
 
   return {
     user: sanitizeUser(verifiedUser),
@@ -223,11 +223,23 @@ async function loginManual(identifier, password) {
     throw new Error('Email belum diverifikasi. Silakan verifikasi kode OTP terlebih dahulu');
   }
 
-  const token = generateToken(user.id);
+  const token = generateToken(user.id, user.token_version);
   return {
     user: sanitizeUser(user),
     token,
   };
+}
+
+/**
+ * Revoke all existing JWT tokens for a user by incrementing token_version.
+ * Used on logout and password change.
+ */
+async function revokeUserTokens(userId) {
+  await query(
+    `UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1`,
+    [userId]
+  );
+  return { message: 'Semua sesi berhasil dicabut' };
 }
 
 /**
@@ -251,7 +263,7 @@ async function loginWithGoogle(idToken) {
     if (!user.firebase_uid) {
       await query('UPDATE users SET firebase_uid = $1 WHERE id = $2', [uid, user.id]);
     }
-    const token = generateToken(user.id);
+    const token = generateToken(user.id, user.token_version);
     return { user: sanitizeUser(user), token, isNewUser: false };
   }
 
@@ -265,7 +277,7 @@ async function loginWithGoogle(idToken) {
   );
 
   const user = result.rows[0];
-  const token = generateToken(user.id);
+  const token = generateToken(user.id, user.token_version);
   return { user: sanitizeUser(user), token, isNewUser: true };
 }
 
@@ -322,7 +334,7 @@ async function generateUniqueUsername(email, name) {
  * Remove sensitive fields from user object.
  */
 function sanitizeUser(user) {
-  const { firebase_uid, password_hash, otp_code, otp_expires, email_verify_token, email_verify_expires, ...safe } = user;
+  const { firebase_uid, password_hash, otp_code, otp_expires, otp_attempts, token_version, email_verify_token, email_verify_expires, ...safe } = user;
   return safe;
 }
 
@@ -332,4 +344,5 @@ module.exports = {
   resendOtp,
   loginManual,
   loginWithGoogle,
+  revokeUserTokens,
 };

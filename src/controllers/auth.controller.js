@@ -102,6 +102,19 @@ async function getMe(req, res, next) {
   }
 }
 
+/**
+ * Logout — revokes all existing JWTs by incrementing token_version
+ * POST /api/auth/logout
+ */
+async function logout(req, res, next) {
+  try {
+    const result = await authService.revokeUserTokens(req.user.id);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   register,
   verifyOtp,
@@ -109,4 +122,5 @@ module.exports = {
   login,
   loginGoogle,
   getMe,
+  logout,
 };
