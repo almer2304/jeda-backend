@@ -1,12 +1,40 @@
 const express = require('express');
+const { body } = require('express-validator');
 const router = express.Router();
 const userController = require('../controllers/user.controller');
 const { authenticate, optionalAuth } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
 
 router.get('/search', authenticate, userController.searchUsers);
 router.get('/:id/profile', optionalAuth, userController.getProfile);
-router.put('/me', authenticate, userController.updateProfile);
-router.post('/me/sync-locks', authenticate, userController.syncLocks);
-router.post('/me/report-forced-open', authenticate, userController.reportForcedOpen);
+router.put(
+  '/me',
+  authenticate,
+  [
+    body('username').optional().isString().trim().isLength({ min: 3, max: 32 }),
+    body('display_name').optional().isString().trim().isLength({ min: 1, max: 64 }),
+    body('bio').optional().isString().trim().isLength({ max: 240 }),
+    body('avatar_url').optional().isString().isLength({ max: 500 }),
+  ],
+  validate,
+  userController.updateProfile
+);
+router.post(
+  '/me/sync-locks',
+  authenticate,
+  [body('locks').isArray({ max: 100 }).withMessage('locks harus berupa array')],
+  validate,
+  userController.syncLocks
+);
+router.post(
+  '/me/report-forced-open',
+  authenticate,
+  [
+    body('package_name').isString().trim().notEmpty().isLength({ max: 200 }).withMessage('package_name wajib diisi'),
+    body('locked_app_id').optional().isString().isLength({ max: 100 }),
+  ],
+  validate,
+  userController.reportForcedOpen
+);
 
 module.exports = router;
