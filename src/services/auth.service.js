@@ -5,6 +5,25 @@ const { sendEmail } = require('../config/smtp');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+function generateOtpCode() {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+function hashOtp(otpCode) {
+  return crypto.createHash('sha256').update(String(otpCode)).digest('hex');
+}
+
+function verifyOtpHash(plainOtp, storedHash) {
+  if (!plainOtp || !storedHash) return false;
+  const candidate = Buffer.from(hashOtp(plainOtp), 'utf8');
+  const expected = Buffer.from(String(storedHash), 'utf8');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
 /**
  * Register a new user with manual Email, Username, Password, and Display Name.
  * Automatically generates 6-digit OTP and sends it via Email.
@@ -34,15 +53,16 @@ async function registerManual(data) {
   const salt = await bcrypt.genSalt(10);
   const passwordHash = await bcrypt.hash(password, salt);
 
-  // Generate 6 digit OTP
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-  const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 menit
+  // Generate cryptographically secure 6-digit OTP & store only its SHA-256 hash
+  const otpCode = generateOtpCode();
+  const otpHash = hashOtp(otpCode);
+  const otpExpires = new Date(Date.now() + OTP_TTL_MS);
 
   const result = await query(
-    `INSERT INTO users (email, username, display_name, password_hash, otp_code, otp_expires, is_email_verified)
-     VALUES ($1, $2, $3, $4, $5, $6, false)
+    `INSERT INTO users (email, username, display_name, password_hash, otp_code, otp_expires, otp_attempts, is_email_verified)
+     VALUES ($1, $2, $3, $4, $5, $6, 0, false)
      RETURNING *`,
-    [email, username, display_name || username, passwordHash, otpCode, otpExpires]
+    [email, username, display_name || username, passwordHash, otpHash, otpExpires]
   );
 
   const newUser = result.rows[0];
@@ -79,18 +99,47 @@ async function verifyOtp(email, otpCode) {
 
   const user = result.rows[0];
 
-  if (!user.otp_code || user.otp_code !== otpCode) {
-    throw new Error('Kode OTP tidak valid');
+  if (!user.otp_code || !user.otp_expires) {
+    throw new Error('Kode OTP tidak valid atau sudah hangus. Silakan minta kode baru');
   }
 
   if (new Date() > new Date(user.otp_expires)) {
+    await query(
+      `UPDATE users SET otp_code = NULL, otp_expires = NULL, otp_attempts = 0 WHERE id = $1`,
+      [user.id]
+    );
     throw new Error('Kode OTP sudah kadaluarsa. Silakan minta kirim ulang OTP');
   }
 
-  // Mark as verified & clear OTP
+  const currentAttempts = Number(user.otp_attempts || 0);
+  if (currentAttempts >= MAX_OTP_ATTEMPTS) {
+    await query(
+      `UPDATE users SET otp_code = NULL, otp_expires = NULL, otp_attempts = 0 WHERE id = $1`,
+      [user.id]
+    );
+    throw new Error('Terlalu banyak percobaan salah (maks. 5). Kode OTP hangus, silakan minta kode baru');
+  }
+
+  if (!verifyOtpHash(otpCode, user.otp_code)) {
+    const nextAttempts = currentAttempts + 1;
+    if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+      await query(
+        `UPDATE users SET otp_code = NULL, otp_expires = NULL, otp_attempts = 0 WHERE id = $1`,
+        [user.id]
+      );
+      throw new Error('Terlalu banyak percobaan salah (maks. 5). Kode OTP hangus, silakan minta kode baru');
+    }
+    await query(
+      `UPDATE users SET otp_attempts = $1 WHERE id = $2`,
+      [nextAttempts, user.id]
+    );
+    throw new Error(`Kode OTP tidak valid (sisa percobaan: ${MAX_OTP_ATTEMPTS - nextAttempts})`);
+  }
+
+  // Mark as verified & clear OTP + attempt counter
   const updateResult = await query(
     `UPDATE users
-     SET is_email_verified = true, otp_code = NULL, otp_expires = NULL
+     SET is_email_verified = true, otp_code = NULL, otp_expires = NULL, otp_attempts = 0
      WHERE id = $1
      RETURNING *`,
     [user.id]
@@ -123,13 +172,14 @@ async function resendOtp(email) {
     throw new Error('Akun ini sudah terverifikasi');
   }
 
-  // Generate 6 digit OTP baru
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-  const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 menit
+  // Generate cryptographically secure 6-digit OTP & store hash
+  const otpCode = generateOtpCode();
+  const otpHash = hashOtp(otpCode);
+  const otpExpires = new Date(Date.now() + OTP_TTL_MS);
 
   await query(
-    `UPDATE users SET otp_code = $1, otp_expires = $2 WHERE id = $3`,
-    [otpCode, otpExpires, user.id]
+    `UPDATE users SET otp_code = $1, otp_expires = $2, otp_attempts = 0 WHERE id = $3`,
+    [otpHash, otpExpires, user.id]
   );
 
   await sendOtpEmail(email, user.display_name || user.username, otpCode);
