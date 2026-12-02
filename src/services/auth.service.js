@@ -219,6 +219,10 @@ async function loginManual(identifier, password) {
     throw new Error('Email/Username atau password salah');
   }
 
+  if (user.is_email_verified !== true) {
+    throw new Error('Email belum diverifikasi. Silakan verifikasi kode OTP terlebih dahulu');
+  }
+
   const token = generateToken(user.id);
   return {
     user: sanitizeUser(user),
