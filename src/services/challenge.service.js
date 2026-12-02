@@ -136,7 +136,7 @@ async function getMyChallenges(userId) {
   return result.rows;
 }
 
-async function getChallengeDetail(challengeId) {
+async function getChallengeDetail(challengeId, requesterId) {
   await maybeCompleteExpired();
   const challengeResult = await query(
     `SELECT c.*, u.username as creator_username, u.display_name as creator_name, u.avatar_url as creator_avatar
@@ -147,6 +147,17 @@ async function getChallengeDetail(challengeId) {
 
   if (challengeResult.rows.length === 0) return null;
   const challenge = challengeResult.rows[0];
+
+  // Enforce membership check on private challenges (return null -> 404 for non-members)
+  if (challenge.challenge_type === 'private') {
+    const memberCheck = await query(
+      `SELECT 1 FROM challenge_participants WHERE challenge_id = $1 AND user_id = $2`,
+      [challengeId, requesterId]
+    );
+    if (challenge.creator_id !== requesterId && memberCheck.rows.length === 0) {
+      return null;
+    }
+  }
 
   const participantsResult = await query(
     `SELECT cp.*, u.username, u.display_name, u.avatar_url, u.total_points, u.current_streak_days
@@ -176,10 +187,11 @@ async function respondToInvite(challengeId, userId, action) {
   const result = await query(
     `UPDATE challenge_participants
      SET status = $1, joined_at = NOW()
-     WHERE challenge_id = $2 AND user_id = $3
+     WHERE challenge_id = $2 AND user_id = $3 AND status = 'invited'
      RETURNING *`,
     [status, challengeId, userId]
   );
+  if (result.rows.length === 0) return null;
 
   // Ambil detail tantangan & user yang merespons
   const challengeRes = await query(
@@ -231,15 +243,17 @@ async function respondToInvite(challengeId, userId, action) {
 
 async function surrenderChallenge(challengeId, userId) {
   const challengeCheck = await query('SELECT title FROM challenges WHERE id = $1', [challengeId]);
-  const challengeTitle = challengeCheck.rows[0]?.title || 'Tantangan';
+  if (challengeCheck.rows.length === 0) return null;
+  const challengeTitle = challengeCheck.rows[0].title || 'Tantangan';
 
   const result = await query(
     `UPDATE challenge_participants
      SET status = 'surrendered', surrendered_at = NOW()
-     WHERE challenge_id = $1 AND user_id = $2
+     WHERE challenge_id = $1 AND user_id = $2 AND status = 'accepted'
      RETURNING *`,
     [challengeId, userId]
   );
+  if (result.rows.length === 0) return null;
 
   // Penalti poin saat menyerah (-50 poin)
   const PENALTY_POINTS = -50;
@@ -257,6 +271,12 @@ async function surrenderChallenge(challengeId, userId) {
 }
 
 async function recordAttempt(challengeId, userId) {
+  const memberCheck = await query(
+    `SELECT 1 FROM challenge_participants WHERE challenge_id = $1 AND user_id = $2 AND status = 'accepted'`,
+    [challengeId, userId]
+  );
+  if (memberCheck.rows.length === 0) return null;
+
   await query(
     'INSERT INTO challenge_forced_opens (challenge_id, user_id) VALUES ($1, $2)',
     [challengeId, userId]
@@ -271,9 +291,11 @@ async function recordAttempt(challengeId, userId) {
 
 async function joinChallenge(challengeId, userId) {
   const challengeCheck = await query('SELECT id, status, challenge_type FROM challenges WHERE id = $1', [challengeId]);
-  if (challengeCheck.rows.length === 0) throw new Error('Tantangan tidak ditemukan');
+  if (challengeCheck.rows.length === 0) return null;
   const ch = challengeCheck.rows[0];
 
+  // Only global challenges can be joined directly; private challenges require an invite
+  if (ch.challenge_type !== 'global') return null;
   if (ch.status !== 'active') throw new Error('Tantangan sudah tidak aktif');
 
   const result = await query(
