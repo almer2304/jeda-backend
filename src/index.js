@@ -19,6 +19,8 @@ const notificationRoutes = require('./routes/notification.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+// Trust Vercel Edge reverse proxy (1 hop) so req.ip reflects real client IP
+app.set('trust proxy', 1);
 
 // ==========================================
 // Middleware
