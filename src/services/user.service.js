@@ -70,10 +70,11 @@ async function getUserProfile(userId, viewerId = null) {
   if (result.rows.length === 0) return null;
   const user = result.rows[0];
 
-  // 2 query paralel (bukan 4 sequential) untuk locks & badges
-  const [activeLocksResult, badgesResult] = await Promise.all([
+  // Public profile privacy: never expose locked app_name, package_name, or schedule_details publicly.
+  // Only return aggregate active_locks_count and earned badges.
+  const [activeLocksCountResult, badgesResult] = await Promise.all([
     query(
-      'SELECT id, app_name, package_name, lock_type, start_time, duration_hours, focus_goal, description, schedule_details, is_active FROM locked_apps WHERE user_id = $1 AND is_active = true ORDER BY start_time DESC LIMIT 50',
+      'SELECT COUNT(*)::int as cnt FROM locked_apps WHERE user_id = $1 AND is_active = true',
       [userId]
     ),
     query(
@@ -83,8 +84,7 @@ async function getUserProfile(userId, viewerId = null) {
       [userId]
     ),
   ]);
-  user.active_locks = activeLocksResult.rows;
-  user.active_locks_count = activeLocksResult.rows.length;
+  user.active_locks_count = activeLocksCountResult.rows[0]?.cnt ?? 0;
   user.badges = badgesResult.rows;
 
   return user;
