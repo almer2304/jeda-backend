@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.users (
   avatar_url text,
   bio text,
   is_email_verified boolean DEFAULT false,
-  otp_code character varying(6),
+  otp_code text,
   otp_expires timestamp with time zone,
   email_verify_token character varying,
   email_verify_expires timestamp with time zone,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS public.users (
 -- Pastikan firebase_uid nullable dan kolom auth manual tersedia jika table sudah ada sebelumnya
 ALTER TABLE public.users ALTER COLUMN firebase_uid DROP NOT NULL;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS password_hash character varying;
-ALTER TABLE public.users ADD COLUMN IF NOT EXISTS otp_code character varying(6);
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS otp_code text;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS otp_expires timestamp with time zone;
 
 -- 2. LOCKED APPS TABLE
