@@ -9,14 +9,15 @@ Dokumen ini memastikan perubahan keamanan backend (`003_security_hardening.sql`,
 > **PENTING:** Jalankan migrasi SQL di bawah ini **sebelum** men-deploy kode baru ke Vercel, karena middleware autentikasi (`auth.js`) dan rate limiter (`rateLimit.js`) langsung membaca kolom `token_version`, `otp_attempts`, dan tabel `auth_rate_limits`.
 
 1. Buka **Supabase Dashboard > SQL Editor**.
-2. Salin dan jalankan seluruh isi [`src/db/migrations/003_security_hardening.sql`](./src/db/migrations/003_security_hardening.sql):
-   - Menambahkan kolom `users.otp_attempts` (`INT NOT NULL DEFAULT 0`)
-   - Menambahkan kolom `users.token_version` (`INT NOT NULL DEFAULT 0`)
-   - Membuat tabel `auth_rate_limits` beserta index `idx_auth_rate_limits_window`
+2. Jalankan migrasi berurutan:
+   - [`src/db/migrations/003_security_hardening.sql`](./src/db/migrations/003_security_hardening.sql) (`otp_attempts`, `token_version`, `auth_rate_limits`).
+   - [`src/db/migrations/004_fix_otp_column.sql`](./src/db/migrations/004_fix_otp_column.sql) (`ALTER TABLE public.users ALTER COLUMN otp_code TYPE text;` — idempoten, memastikan hash SHA-256 64 karakter tidak terpotong).
+   - *(Rencana T15 mendatang: `005_trusted_person.sql`).*
 3. Verifikasi tabel & kolom sudah terbuat:
    ```sql
-   SELECT column_name, data_type FROM information_schema.columns
-   WHERE table_name = 'users' AND column_name IN ('otp_attempts', 'token_version');
+   SELECT column_name, data_type, character_maximum_length
+   FROM information_schema.columns
+   WHERE table_name = 'users' AND column_name IN ('otp_code', 'otp_attempts', 'token_version');
 
    SELECT to_regclass('public.auth_rate_limits');
    ```
