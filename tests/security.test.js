@@ -287,3 +287,24 @@ test('Auth: loginManual rejects unverified email and logout revokes existing JWT
     .set('Authorization', `Bearer ${tokenA}`);
   assert.equal(meAfter.status, 401);
 });
+
+test('Validation & Rate limit: /users/search rejects <2 chars and /auth/register enforces DB rate limit', async () => {
+  const tokenA = generateToken('user-a', 0);
+  const shortSearch = await request(app)
+    .get('/api/users/search?q=a')
+    .set('Authorization', `Bearer ${tokenA}`);
+  assert.equal(shortSearch.status, 400);
+
+  // Hit /api/auth/register 5 times (allowed up to 5 per 15 min), 6th must return 429
+  for (let i = 1; i <= 5; i++) {
+    await request(app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '203.0.113.55')
+      .send({ email: `bad${i}`, username: 'x', password: '123' });
+  }
+  const rateLimited = await request(app)
+    .post('/api/auth/register')
+    .set('X-Forwarded-For', '203.0.113.55')
+    .send({ email: 'bad6', username: 'x', password: '123' });
+  assert.equal(rateLimited.status, 429);
+});

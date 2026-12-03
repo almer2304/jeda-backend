@@ -6,13 +6,16 @@ const { authenticate } = require('../middleware/auth');
 const { createDbRateLimiter } = require('../middleware/rateLimit');
 const { validate } = require('../middleware/validate');
 
+const registerLimiter = createDbRateLimiter({ action: 'register', maxRequests: 5, windowMs: 15 * 60 * 1000 });
 const loginLimiter = createDbRateLimiter({ action: 'login', maxRequests: 10, windowMs: 15 * 60 * 1000 });
+const googleLoginLimiter = createDbRateLimiter({ action: 'google_login', maxRequests: 15, windowMs: 15 * 60 * 1000 });
 const verifyOtpLimiter = createDbRateLimiter({ action: 'verify_otp', maxRequests: 10, windowMs: 15 * 60 * 1000 });
 const resendOtpLimiter = createDbRateLimiter({ action: 'resend_otp', maxRequests: 5, windowMs: 15 * 60 * 1000 });
 
 // Public Auth Endpoints
 router.post(
   '/register',
+  registerLimiter,
   [
     body('email').isEmail().withMessage('Email tidak valid').normalizeEmail(),
     body('username').isString().trim().isLength({ min: 3, max: 32 }).withMessage('Username minimal 3 karakter'),
@@ -56,6 +59,7 @@ router.post(
 );
 router.post(
   '/google',
+  googleLoginLimiter,
   [body('id_token').isString().notEmpty().withMessage('id_token wajib diisi')],
   validate,
   authController.loginGoogle

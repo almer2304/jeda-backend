@@ -145,7 +145,7 @@ async function updateUserProfile(userId, updates) {
  */
 async function searchUsers(currentUserId, searchQuery, limit = 20) {
   const pattern = `%${searchQuery}%`;
-  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 50);
+  const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 20);
   // Gunakan JOIN agregasi untuk followers/following count, dan EXISTS hanya 2x (bukan 2 COUNT correlated per baris)
   if (currentUserId) {
     const result = await query(

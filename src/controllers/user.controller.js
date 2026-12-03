@@ -27,13 +27,13 @@ async function updateProfile(req, res, next) {
 
 async function searchUsers(req, res, next) {
   try {
-    const { q } = req.query;
-    if (!q || q.trim().length === 0) {
-      return res.status(400).json({ error: 'Query pencarian (q) wajib diisi' });
+    const { q, limit } = req.query;
+    if (!q || q.trim().length < 2) {
+      return res.status(400).json({ error: 'Query pencarian (q) minimal 2 karakter' });
     }
 
     const currentUserId = req.user ? req.user.id : null;
-    const users = await userService.searchUsers(currentUserId, q.trim());
+    const users = await userService.searchUsers(currentUserId, q.trim(), limit);
     res.json({ users });
   } catch (error) {
     next(error);

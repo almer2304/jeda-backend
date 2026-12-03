@@ -1,11 +1,24 @@
 const express = require('express');
-const { body } = require('express-validator');
+const { body, query } = require('express-validator');
 const router = express.Router();
 const userController = require('../controllers/user.controller');
 const { authenticate, optionalAuth } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 
-router.get('/search', authenticate, userController.searchUsers);
+router.get(
+  '/search',
+  authenticate,
+  [
+    query('q')
+      .isString()
+      .trim()
+      .isLength({ min: 2, max: 64 })
+      .withMessage('Query pencarian (q) minimal 2 karakter'),
+    query('limit').optional().isInt({ min: 1, max: 20 }).withMessage('limit harus antara 1–20'),
+  ],
+  validate,
+  userController.searchUsers
+);
 router.get('/:id/profile', optionalAuth, userController.getProfile);
 router.put(
   '/me',
