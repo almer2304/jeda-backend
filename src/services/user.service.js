@@ -3,42 +3,46 @@ const { calculateLockCompletionPoints, FORCED_OPEN_PENALTY } = require('../utils
 const { checkAndAwardBadges, getUserStats } = require('../utils/badge-checker');
 
 /**
- * Evaluate and update user streak daily.
- * Checks if last_streak_date was yesterday and if no forced_opens occurred.
+ * Streak Stage 2: Local `daily_log` on the device (anchored to ClockGuard + local timezone)
+ * is the single source of truth for streaks, pushed via `POST /api/users/me/sync-streak`.
+ * Server-side UTC CURRENT_DATE auto-increment/reset is retired to prevent 07:00 WIB drift
+ * and false resets when users stay compliant offline.
  * @param {string} userId
  */
 async function evaluateAndUpdateStreak(userId) {
   if (!userId) return;
+  // Intentionally a no-op; kept exported for backwards compatibility with auth middleware.
+}
+
+/**
+ * Sync local streak snapshot computed from device `daily_log` (Streak Stage 2).
+ * @param {string} userId
+ * @param {{ currentStreakDays: number, longestStreakDays: number, dateLocal: string }} payload
+ */
+async function syncClientStreak(userId, { currentStreakDays, longestStreakDays, dateLocal }) {
+  const safeCurrent = Math.max(0, Math.min(3650, parseInt(currentStreakDays, 10) || 0));
+  const safeLongest = Math.max(safeCurrent, Math.min(3650, parseInt(longestStreakDays, 10) || 0));
+
+  const res = await query(
+    `UPDATE users
+     SET current_streak_days = $1,
+         longest_streak_days = GREATEST(COALESCE(longest_streak_days, 0), $2),
+         last_streak_date = $3::date
+     WHERE id = $4
+     RETURNING current_streak_days, longest_streak_days, last_streak_date`,
+    [safeCurrent, safeLongest, dateLocal, userId]
+  );
+
+  // Best-effort badge evaluation after streak sync
   try {
-    await query(
-      `WITH yesterday_violations AS (
-         SELECT COUNT(*)::int as cnt
-         FROM forced_opens
-         WHERE user_id = $1 AND opened_at >= CURRENT_DATE - INTERVAL '1 day' AND opened_at < CURRENT_DATE
-       )
-       UPDATE users u
-       SET
-         current_streak_days = CASE
-           WHEN u.last_streak_date = CURRENT_DATE THEN u.current_streak_days
-           WHEN u.last_streak_date = CURRENT_DATE - INTERVAL '1 day' AND (SELECT cnt FROM yesterday_violations) < 5 THEN u.current_streak_days + 1
-           WHEN u.last_streak_date = CURRENT_DATE - INTERVAL '1 day' AND (SELECT cnt FROM yesterday_violations) >= 5 THEN 0
-           ELSE 1
-         END,
-         longest_streak_days = GREATEST(
-           u.longest_streak_days,
-           CASE
-             WHEN u.last_streak_date = CURRENT_DATE THEN u.current_streak_days
-             WHEN u.last_streak_date = CURRENT_DATE - INTERVAL '1 day' AND (SELECT cnt FROM yesterday_violations) < 5 THEN u.current_streak_days + 1
-             ELSE 1
-           END
-         ),
-         last_streak_date = CURRENT_DATE
-       WHERE u.id = $1 AND (u.last_streak_date IS NULL OR u.last_streak_date < CURRENT_DATE)`,
-      [userId]
-    );
-  } catch (error) {
-    console.error('Error evaluating streak:', error.message);
-  }
+    await checkAndAwardBadges(userId);
+  } catch (_) {}
+
+  return res.rows[0] || {
+    current_streak_days: safeCurrent,
+    longest_streak_days: safeLongest,
+    last_streak_date: dateLocal,
+  };
 }
 
 /**
@@ -231,26 +235,21 @@ async function reportForcedOpen(userId, packageName, lockedAppId = null) {
   const todayForcedOpens = todayResult.rows[0]?.cnt || 1;
   const isToleranceExceeded = todayForcedOpens >= 5;
 
-  if (isToleranceExceeded) {
-    // Jika sudah >= 5 kali hari ini: batas toleransi terlampaui -> reset streak & kurangi poin
-    await query(
-      `UPDATE users SET total_forced_opens = total_forced_opens + 1, current_streak_days = 0, last_streak_date = CURRENT_DATE WHERE id = $1`,
-      [userId]
-    );
+  // Streak Stage 2: forced_opens no longer resets current_streak_days via the retired 4x UTC rule.
+  // Streak is governed by local `daily_log` + T14 temporary passes (synced via /users/me/sync-streak).
+  await query(
+    `UPDATE users SET total_forced_opens = total_forced_opens + 1 WHERE id = $1`,
+    [userId]
+  );
 
-    // Apply points penalty
+  if (isToleranceExceeded) {
+    // Keep points penalty for repeated challenge violations without clobbering local streak
     await query(
       `INSERT INTO points_transactions (user_id, amount, source_type, description)
        VALUES ($1, $2, 'forced_open', $3)`,
       [userId, FORCED_OPEN_PENALTY, `Membuka paksa (${todayForcedOpens}x hari ini): ${packageName}`]
     );
     await query('UPDATE users SET total_points = GREATEST(total_points + $1, 0) WHERE id = $2', [FORCED_OPEN_PENALTY, userId]);
-  } else {
-    // Jika masih 1-4 kali hari ini: masuk batas toleransi lupa -> streak & poin tetap aman!
-    await query(
-      `UPDATE users SET total_forced_opens = total_forced_opens + 1 WHERE id = $1`,
-      [userId]
-    );
   }
 
   // Check if in any active challenge
@@ -286,6 +285,7 @@ module.exports = {
   updateUserProfile,
   searchUsers,
   syncLockedApps,
+  syncClientStreak,
   reportForcedOpen,
   evaluateAndUpdateStreak,
 };

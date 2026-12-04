@@ -40,6 +40,17 @@ router.post(
   userController.syncLocks
 );
 router.post(
+  '/me/sync-streak',
+  authenticate,
+  [
+    body('current_streak_days').isInt({ min: 0, max: 3650 }).withMessage('current_streak_days tidak valid'),
+    body('longest_streak_days').isInt({ min: 0, max: 3650 }).withMessage('longest_streak_days tidak valid'),
+    body('date_local').isString().matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('date_local harus format YYYY-MM-DD'),
+  ],
+  validate,
+  userController.syncStreak
+);
+router.post(
   '/me/report-forced-open',
   authenticate,
   [

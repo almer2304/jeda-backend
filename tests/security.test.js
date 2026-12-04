@@ -110,8 +110,26 @@ require.cache[dbModulePath] = {
         return { rows: [{ count: next }] };
       }
 
-      // Streak update (no-op)
+      // Streak update (legacy no-op)
       if (s.startsWith('WITH yesterday_violations')) {
+        return { rows: [] };
+      }
+
+      // Streak Stage 2 client sync
+      if (s.includes('SET current_streak_days = $1')) {
+        const u = dbState.users.get(params[3]);
+        if (u) {
+          u.current_streak_days = params[0];
+          u.longest_streak_days = Math.max(u.longest_streak_days || 0, params[1]);
+          u.last_streak_date = params[2];
+          return {
+            rows: [{
+              current_streak_days: u.current_streak_days,
+              longest_streak_days: u.longest_streak_days,
+              last_streak_date: u.last_streak_date,
+            }],
+          };
+        }
         return { rows: [] };
       }
 
@@ -307,4 +325,22 @@ test('Validation & Rate limit: /users/search rejects <2 chars and /auth/register
     .set('X-Forwarded-For', '203.0.113.55')
     .send({ email: 'bad6', username: 'x', password: '123' });
   assert.equal(rateLimited.status, 429);
+});
+
+test('Streak Stage 2: /users/me/sync-streak updates local streak snapshot and rejects invalid payloads', async () => {
+  const tokenA = generateToken('user-a', 0);
+
+  const badRes = await request(app)
+    .post('/api/users/me/sync-streak')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ current_streak_days: -1, longest_streak_days: 5, date_local: 'bad-date' });
+  assert.equal(badRes.status, 400);
+
+  const okRes = await request(app)
+    .post('/api/users/me/sync-streak')
+    .set('Authorization', `Bearer ${tokenA}`)
+    .send({ current_streak_days: 4, longest_streak_days: 7, date_local: '2026-12-04' });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.streak.current_streak_days, 4);
+  assert.equal(okRes.body.streak.longest_streak_days, 7);
 });

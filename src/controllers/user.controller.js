@@ -54,6 +54,20 @@ async function syncLocks(req, res, next) {
   }
 }
 
+async function syncStreak(req, res, next) {
+  try {
+    const { current_streak_days, longest_streak_days, date_local } = req.body;
+    const synced = await userService.syncClientStreak(req.user.id, {
+      currentStreakDays: current_streak_days,
+      longestStreakDays: longest_streak_days,
+      dateLocal: date_local,
+    });
+    res.json({ message: 'Streak berhasil disinkronkan', streak: synced });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function reportForcedOpen(req, res, next) {
   try {
     const { package_name, locked_app_id } = req.body;
@@ -73,5 +87,6 @@ module.exports = {
   updateProfile,
   searchUsers,
   syncLocks,
+  syncStreak,
   reportForcedOpen,
 };
