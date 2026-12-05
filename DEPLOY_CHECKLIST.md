@@ -12,14 +12,17 @@ Dokumen ini memastikan perubahan keamanan backend (`003_security_hardening.sql`,
 2. Jalankan migrasi berurutan:
    - [`src/db/migrations/003_security_hardening.sql`](./src/db/migrations/003_security_hardening.sql) (`otp_attempts`, `token_version`, `auth_rate_limits`).
    - [`src/db/migrations/004_fix_otp_column.sql`](./src/db/migrations/004_fix_otp_column.sql) (`ALTER TABLE public.users ALTER COLUMN otp_code TYPE text;` — idempoten, memastikan hash SHA-256 64 karakter tidak terpotong).
-   - *(Rencana T15 mendatang: `005_trusted_person.sql`).*
+   - [`src/db/migrations/005_trusted_person.sql`](./src/db/migrations/005_trusted_person.sql) (**T15a — WAJIB dijalankan SEBELUM deploy T15a**: membuat tabel `trusted_relations`, `unlock_requests`, dan `devices` beserta unique index parsial & constraint).
 3. Verifikasi tabel & kolom sudah terbuat:
    ```sql
    SELECT column_name, data_type, character_maximum_length
    FROM information_schema.columns
    WHERE table_name = 'users' AND column_name IN ('otp_code', 'otp_attempts', 'token_version');
 
-   SELECT to_regclass('public.auth_rate_limits');
+   SELECT to_regclass('public.auth_rate_limits'),
+          to_regclass('public.trusted_relations'),
+          to_regclass('public.unlock_requests'),
+          to_regclass('public.devices');
    ```
 4. Setelah verifikasi sukses, baru lakukan deploy / re-deploy di **Vercel**.
 
@@ -42,6 +45,9 @@ Pastikan seluruh variabel berikut terisi di **Vercel Dashboard > Project Setting
 | `SMTP_USER`, `SMTP_PASS` | Ya | Kredensial SMTP / App Password |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Opsional | Default: `Jeda App` / `noreply@jedaapp.com` |
 | `NODE_ENV` | Ya | `production` |
+
+> **PERINGATAN KONSTANTA KEBIJAKAN T15 (`src/config/policy.js`):**
+> Jangan pernah menyetel env override konstanta kebijakan (seperti `TRUSTED_REMOVAL_COOLDOWN_HOURS`, `UNLOCK_REQUEST_TTL_MINUTES`, `UNLOCK_REQUESTS_PER_DAY`, dsb.) di lingkungan **produksi**. Kode memang mengabaikan override saat `NODE_ENV=production`, namun variabel override tidak boleh dipasang di Vercel Production. Kredensial FCM memakai variabel Firebase Admin yang sudah ada (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) — tidak perlu variabel env baru.
 
 ---
 
@@ -109,4 +115,45 @@ curl -i -X POST https://jeda-backend.vercel.app/api/auth/logout \
 # 4. Akses ulang /auth/me dengan token lama (harus 401 "Sesi telah dicabut")
 curl -i https://jeda-backend.vercel.app/api/auth/me \
   -H "Authorization: Bearer <JWT_TOKEN>"
+```
+
+### G. Smoke Test T15a — Orang Terpercaya & Persetujuan (2 Akun Saling Follow)
+Siapkan `<OWNER_JWT>` (akun A), `<TRUSTED_JWT>` (akun B), dan `<TRUSTED_USER_ID>` (UUID akun B yang sudah saling follow dengan akun A):
+
+```bash
+# 1. Undang orang terpercaya (harus 201 -> simpan <RELATION_ID>)
+curl -i -X POST https://jeda-backend.vercel.app/api/trusted/invite \
+  -H "Authorization: Bearer <OWNER_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"trusted_user_id":"<TRUSTED_USER_ID>"}'
+
+# 2. Akun B menerima undangan (harus 200, status: "active")
+curl -i -X POST https://jeda-backend.vercel.app/api/trusted/<RELATION_ID>/respond \
+  -H "Authorization: Bearer <TRUSTED_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"accept"}'
+
+# 3. Akun A membuat permintaan izin buka (harus 201 -> simpan <REQUEST_ID>)
+curl -i -X POST https://jeda-backend.vercel.app/api/unlock-requests \
+  -H "Authorization: Bearer <OWNER_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"temp_pass","app_label":"Instagram","reason":"Uji smoke test T15a untuk membuka aplikasi sementara"}'
+
+# 4. Akun B menyetujui permintaan (harus 200, status: "approved")
+curl -i -X POST https://jeda-backend.vercel.app/api/unlock-requests/<REQUEST_ID>/decision \
+  -H "Authorization: Bearer <TRUSTED_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve"}'
+
+# 5. Akun A melakukan consume dengan idempotency_key (harus 200, status: "consumed", idempotent_replay: false)
+curl -i -X POST https://jeda-backend.vercel.app/api/unlock-requests/<REQUEST_ID>/consume \
+  -H "Authorization: Bearer <OWNER_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"idempotency_key":"smoke-key-001"}'
+
+# 6. Ulangi consume dengan kunci SAMA (harus 200, status: "consumed", idempotent_replay: true)
+curl -i -X POST https://jeda-backend.vercel.app/api/unlock-requests/<REQUEST_ID>/consume \
+  -H "Authorization: Bearer <OWNER_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"idempotency_key":"smoke-key-001"}'
 ```
