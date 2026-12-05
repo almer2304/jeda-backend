@@ -86,5 +86,68 @@ async function verifyGoogleToken(idToken) {
   throw new Error('Gagal memverifikasi token Google');
 }
 
-module.exports = { initializeFirebase, verifyGoogleToken };
+/**
+ * Send a neutral FCM push notification to one or more device tokens.
+ * Fails gracefully when Firebase Admin is not configured or messaging errors occur.
+ * Never logs tokens or sensitive user data.
+ * @param {string[]} tokens
+ * @param {{ title: string, body: string, data?: Record<string, string> }} payload
+ * @returns {Promise<{ sentCount: number, invalidTokens: string[] }>}
+ */
+async function sendNeutralPushToTokens(tokens, { title, body, data = {} }) {
+  if (!Array.isArray(tokens) || tokens.length === 0) {
+    return { sentCount: 0, invalidTokens: [] };
+  }
+
+  try {
+    const apps = typeof admin.getApps === 'function' ? admin.getApps() : admin.apps || [];
+    if (!apps || apps.length === 0) {
+      return { sentCount: 0, invalidTokens: [] };
+    }
+
+    const { getMessaging } = require('firebase-admin/messaging');
+    const messaging = getMessaging();
+
+    const stringData = {};
+    for (const [k, v] of Object.entries(data || {})) {
+      if (v !== undefined && v !== null) {
+        stringData[k] = String(v);
+      }
+    }
+
+    const response = await messaging.sendEachForMulticast({
+      tokens,
+      notification: { title, body },
+      data: stringData,
+      android: {
+        priority: 'high',
+      },
+    });
+
+    const invalidTokens = [];
+    if (Array.isArray(response.responses)) {
+      response.responses.forEach((resp, idx) => {
+        if (!resp.success && resp.error) {
+          const code = resp.error.code || '';
+          if (
+            code === 'messaging/registration-token-not-registered' ||
+            code === 'messaging/invalid-registration-token'
+          ) {
+            invalidTokens.push(tokens[idx]);
+          }
+        }
+      });
+    }
+
+    return {
+      sentCount: response.successCount || 0,
+      invalidTokens,
+    };
+  } catch (error) {
+    console.warn('⚠️  FCM push skipped/failed:', error.code || error.message);
+    return { sentCount: 0, invalidTokens: [] };
+  }
+}
+
+module.exports = { initializeFirebase, verifyGoogleToken, sendNeutralPushToTokens };
 

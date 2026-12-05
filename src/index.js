@@ -16,6 +16,9 @@ const leaderboardRoutes = require('./routes/leaderboard.routes');
 const challengeRoutes = require('./routes/challenge.routes');
 const badgeRoutes = require('./routes/badge.routes');
 const notificationRoutes = require('./routes/notification.routes');
+const trustedRoutes = require('./routes/trusted.routes');
+const unlockRequestRoutes = require('./routes/unlockRequest.routes');
+const deviceRoutes = require('./routes/device.routes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -70,6 +73,12 @@ app.use('/api/badges', badgeRoutes);
 app.use('/badges', badgeRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/notifications', notificationRoutes);
+app.use('/api/trusted', trustedRoutes);
+app.use('/trusted', trustedRoutes);
+app.use('/api/unlock-requests', unlockRequestRoutes);
+app.use('/unlock-requests', unlockRequestRoutes);
+app.use('/api/devices', deviceRoutes);
+app.use('/devices', deviceRoutes);
 
 // 404 handler
 app.use((req, res) => {
