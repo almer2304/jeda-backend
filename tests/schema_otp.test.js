@@ -27,6 +27,14 @@ function buildEffectiveSchemaFromSql() {
     hasOtpAttempts: false,
     hasTokenVersion: false,
     hasAuthRateLimits: false,
+    hasTrustedRelations: false,
+    hasTrustedOwnerOpenUnique: false,
+    hasTrustedNoSelfCheck: false,
+    hasUnlockRequests: false,
+    hasUnlockReasonCheck: false,
+    hasUnlockPendingUnique: false,
+    hasDevicesTable: false,
+    hasDevicesUserDeviceUnique: false,
   };
 
   function applySql(sql) {
@@ -55,6 +63,30 @@ function buildEffectiveSchemaFromSql() {
     if (/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+auth_rate_limits/i.test(sql)) {
       schema.hasAuthRateLimits = true;
     }
+    if (/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.trusted_relations/i.test(sql)) {
+      schema.hasTrustedRelations = true;
+    }
+    if (/idx_trusted_relations_owner_open/i.test(sql)) {
+      schema.hasTrustedOwnerOpenUnique = true;
+    }
+    if (/CHECK\s*\(\s*owner_id\s*<>\s*trusted_id\s*\)/i.test(sql)) {
+      schema.hasTrustedNoSelfCheck = true;
+    }
+    if (/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.unlock_requests/i.test(sql)) {
+      schema.hasUnlockRequests = true;
+    }
+    if (/char_length\s*\(\s*reason\s*\)\s*>=\s*15/i.test(sql)) {
+      schema.hasUnlockReasonCheck = true;
+    }
+    if (/idx_unlock_requests_owner_pending/i.test(sql)) {
+      schema.hasUnlockPendingUnique = true;
+    }
+    if (/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.devices/i.test(sql)) {
+      schema.hasDevicesTable = true;
+    }
+    if (/UNIQUE\s*\(\s*user_id\s*,\s*device_id\s*\)/i.test(sql)) {
+      schema.hasDevicesUserDeviceUnique = true;
+    }
   }
 
   applySql(setupSql);
@@ -70,11 +102,20 @@ test('Schema + Migrations + End-to-End OTP flow: otp_code accepts 64-char SHA-25
 
   assert.ok(migrationFiles.includes('003_security_hardening.sql'));
   assert.ok(migrationFiles.includes('004_fix_otp_column.sql'));
+  assert.ok(migrationFiles.includes('005_trusted_person.sql'));
   assert.equal(schema.otpCodeType, 'text', `Expected users.otp_code to be text, got ${schema.otpCodeType}`);
   assert.equal(schema.otpCodeMaxLen, null, 'users.otp_code must not have a length limit < 64');
   assert.equal(schema.hasOtpAttempts, true);
   assert.equal(schema.hasTokenVersion, true);
   assert.equal(schema.hasAuthRateLimits, true);
+  assert.equal(schema.hasTrustedRelations, true);
+  assert.equal(schema.hasTrustedOwnerOpenUnique, true);
+  assert.equal(schema.hasTrustedNoSelfCheck, true);
+  assert.equal(schema.hasUnlockRequests, true);
+  assert.equal(schema.hasUnlockReasonCheck, true);
+  assert.equal(schema.hasUnlockPendingUnique, true);
+  assert.equal(schema.hasDevicesTable, true);
+  assert.equal(schema.hasDevicesUserDeviceUnique, true);
 
   // Capture sent OTP from mocked SMTP transport
   let capturedOtp = null;
