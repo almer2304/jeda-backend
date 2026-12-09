@@ -35,6 +35,7 @@ function buildEffectiveSchemaFromSql() {
     hasUnlockPendingUnique: false,
     hasDevicesTable: false,
     hasDevicesUserDeviceUnique: false,
+    hasDeviceHeartbeatCols: false,
   };
 
   function applySql(sql) {
@@ -87,6 +88,9 @@ function buildEffectiveSchemaFromSql() {
     if (/UNIQUE\s*\(\s*user_id\s*,\s*device_id\s*\)/i.test(sql)) {
       schema.hasDevicesUserDeviceUnique = true;
     }
+    if (/ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+device_secret_hash/i.test(sql)) {
+      schema.hasDeviceHeartbeatCols = true;
+    }
   }
 
   applySql(setupSql);
@@ -103,6 +107,7 @@ test('Schema + Migrations + End-to-End OTP flow: otp_code accepts 64-char SHA-25
   assert.ok(migrationFiles.includes('003_security_hardening.sql'));
   assert.ok(migrationFiles.includes('004_fix_otp_column.sql'));
   assert.ok(migrationFiles.includes('005_trusted_person.sql'));
+  assert.ok(migrationFiles.includes('006_device_heartbeat.sql'));
   assert.equal(schema.otpCodeType, 'text', `Expected users.otp_code to be text, got ${schema.otpCodeType}`);
   assert.equal(schema.otpCodeMaxLen, null, 'users.otp_code must not have a length limit < 64');
   assert.equal(schema.hasOtpAttempts, true);
@@ -116,6 +121,7 @@ test('Schema + Migrations + End-to-End OTP flow: otp_code accepts 64-char SHA-25
   assert.equal(schema.hasUnlockPendingUnique, true);
   assert.equal(schema.hasDevicesTable, true);
   assert.equal(schema.hasDevicesUserDeviceUnique, true);
+  assert.equal(schema.hasDeviceHeartbeatCols, true);
 
   // Capture sent OTP from mocked SMTP transport
   let capturedOtp = null;

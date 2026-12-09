@@ -13,6 +13,7 @@ Dokumen ini memastikan perubahan keamanan backend (`003_security_hardening.sql`,
    - [`src/db/migrations/003_security_hardening.sql`](./src/db/migrations/003_security_hardening.sql) (`otp_attempts`, `token_version`, `auth_rate_limits`).
    - [`src/db/migrations/004_fix_otp_column.sql`](./src/db/migrations/004_fix_otp_column.sql) (`ALTER TABLE public.users ALTER COLUMN otp_code TYPE text;` — idempoten, memastikan hash SHA-256 64 karakter tidak terpotong).
    - [`src/db/migrations/005_trusted_person.sql`](./src/db/migrations/005_trusted_person.sql) (**T15a — WAJIB dijalankan SEBELUM deploy T15a**: membuat tabel `trusted_relations`, `unlock_requests`, dan `devices` beserta unique index parsial & constraint).
+   - [`src/db/migrations/006_device_heartbeat.sql`](./src/db/migrations/006_device_heartbeat.sql) (**T15d — WAJIB dijalankan SEBELUM deploy Heartbeat**: menambah `device_secret_hash`, `last_seen_at`, `last_stale_alert_at`, & `uninstalled_detected_at` pada `public.devices`).
 3. Verifikasi tabel & kolom sudah terbuat:
    ```sql
    SELECT column_name, data_type, character_maximum_length
@@ -45,6 +46,7 @@ Pastikan seluruh variabel berikut terisi di **Vercel Dashboard > Project Setting
 | `SMTP_USER`, `SMTP_PASS` | Ya | Kredensial SMTP / App Password |
 | `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Opsional | Default: `Jeda App` / `noreply@jedaapp.com` |
 | `NODE_ENV` | Ya | `production` |
+| `CRON_SECRET` | Ya (untuk T15d Heartbeat) | String acak kuat minimal 32 karakter — pasang nilai yang **sama** di Vercel Env & GitHub Actions Secrets (`CRON_SECRET`) agar cron `.github/workflows/heartbeat-cron.yml` terautentikasi. |
 
 > **PERINGATAN KONSTANTA KEBIJAKAN T15 (`src/config/policy.js`):**
 > Jangan pernah menyetel env override konstanta kebijakan (seperti `TRUSTED_REMOVAL_COOLDOWN_HOURS`, `UNLOCK_REQUEST_TTL_MINUTES`, `UNLOCK_REQUESTS_PER_DAY`, dsb.) di lingkungan **produksi**. Kode memang mengabaikan override saat `NODE_ENV=production`, namun variabel override tidak boleh dipasang di Vercel Production. Kredensial FCM memakai variabel Firebase Admin yang sudah ada (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) — tidak perlu variabel env baru.
