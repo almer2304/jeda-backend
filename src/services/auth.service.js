@@ -331,6 +331,85 @@ async function generateUniqueUsername(email, name) {
 }
 
 /**
+ * One-tap Demo Account Login for Competition Judges (Mode Demo).
+ * Guarded by process.env.ENABLE_DEMO_ACCOUNTS === 'true'.
+ * Idempotently ensures both demo accounts exist, are verified, and mutually follow each other.
+ * No passwords are stored in code or APK.
+ * @param {'owner' | 'trusted'} role
+ * @returns {Promise<{ user: object, token: string, role: string }>}
+ */
+async function loginDemo(role) {
+  if (process.env.ENABLE_DEMO_ACCOUNTS !== 'true') {
+    const err = new Error('Akun demo tidak aktif di server ini');
+    err.status = 403;
+    throw err;
+  }
+
+  if (role !== 'owner' && role !== 'trusted') {
+    const err = new Error('Role demo tidak valid (gunakan owner atau trusted)');
+    err.status = 400;
+    throw err;
+  }
+
+  const demoSpecs = {
+    owner: {
+      email: 'demo.pemilik@jeda.app',
+      username: 'demo_pemilik',
+      displayName: 'Demo Pemilik (Juri)',
+    },
+    trusted: {
+      email: 'demo.terpercaya@jeda.app',
+      username: 'demo_terpercaya',
+      displayName: 'Demo Orang Terpercaya (Juri)',
+    },
+  };
+
+  async function ensureDemoUser(spec) {
+    const existing = await query('SELECT * FROM users WHERE email = $1', [spec.email]);
+    if (existing.rows.length > 0) {
+      const user = existing.rows[0];
+      if (!user.is_email_verified) {
+        const updated = await query(
+          'UPDATE users SET is_email_verified = true WHERE id = $1 RETURNING *',
+          [user.id]
+        );
+        return updated.rows[0];
+      }
+      return user;
+    }
+
+    const inserted = await query(
+      `INSERT INTO users (email, username, display_name, is_email_verified)
+       VALUES ($1, $2, $3, true)
+       ON CONFLICT (email) DO UPDATE SET is_email_verified = true
+       RETURNING *`,
+      [spec.email, spec.username, spec.displayName]
+    );
+    return inserted.rows[0];
+  }
+
+  const ownerUser = await ensureDemoUser(demoSpecs.owner);
+  const trustedUser = await ensureDemoUser(demoSpecs.trusted);
+
+  // Ensure mutual follow so judges can immediately invite & test Mode Komitmen
+  await query(
+    `INSERT INTO follows (follower_id, following_id)
+     VALUES ($1, $2), ($2, $1)
+     ON CONFLICT DO NOTHING`,
+    [ownerUser.id, trustedUser.id]
+  );
+
+  const targetUser = role === 'owner' ? ownerUser : trustedUser;
+  const token = generateToken(targetUser.id, targetUser.token_version);
+
+  return {
+    user: sanitizeUser(targetUser),
+    token,
+    role,
+  };
+}
+
+/**
  * Remove sensitive fields from user object.
  */
 function sanitizeUser(user) {
@@ -344,5 +423,6 @@ module.exports = {
   resendOtp,
   loginManual,
   loginWithGoogle,
+  loginDemo,
   revokeUserTokens,
 };

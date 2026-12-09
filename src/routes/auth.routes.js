@@ -11,6 +11,7 @@ const loginLimiter = createDbRateLimiter({ action: 'login', maxRequests: 10, win
 const googleLoginLimiter = createDbRateLimiter({ action: 'google_login', maxRequests: 15, windowMs: 15 * 60 * 1000 });
 const verifyOtpLimiter = createDbRateLimiter({ action: 'verify_otp', maxRequests: 10, windowMs: 15 * 60 * 1000 });
 const resendOtpLimiter = createDbRateLimiter({ action: 'resend_otp', maxRequests: 5, windowMs: 15 * 60 * 1000 });
+const demoLoginLimiter = createDbRateLimiter({ action: 'demo_login', maxRequests: 30, windowMs: 15 * 60 * 1000 });
 
 // Public Auth Endpoints
 router.post(
@@ -63,6 +64,13 @@ router.post(
   [body('id_token').isString().notEmpty().withMessage('id_token wajib diisi')],
   validate,
   authController.loginGoogle
+);
+router.post(
+  '/demo-login',
+  demoLoginLimiter,
+  [body('role').isIn(['owner', 'trusted']).withMessage('Role harus owner atau trusted')],
+  validate,
+  authController.loginDemo
 );
 
 // Protected Auth Endpoints

@@ -159,3 +159,17 @@ curl -i -X POST https://jeda-backend.vercel.app/api/unlock-requests/<REQUEST_ID>
   -H "Content-Type: application/json" \
   -d '{"idempotency_key":"smoke-key-001"}'
 ```
+
+---
+
+## Mode Demo Evaluasi Juri (`ENABLE_DEMO_ACCOUNTS`)
+
+Untuk mengaktifkan tombol **Ganti 2 Akun Demo (Pemilik / Orang Terpercaya)** di layar Pengaturan saat Mode Demo aktif:
+
+1. Di Vercel Environment Variables (`jeda-backend`), tambahkan:
+   ```text
+   ENABLE_DEMO_ACCOUNTS=true
+   ```
+2. Endpoint `POST /api/auth/demo-login` (`{ "role": "owner" | "trusted" }`) otomatis memastikan akun `demo_pemilik` dan `demo_terpercaya` terverifikasi dan **saling follow**, tanpa menyimpan password di APK maupun GitHub.
+3. **Setelah masa penilaian lomba selesai**, ubah `ENABLE_DEMO_ACCOUNTS=false` (atau hapus variabelnya) di Vercel agar endpoint demo login langsung mengembalikan `403`.
+

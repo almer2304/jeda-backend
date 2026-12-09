@@ -115,12 +115,32 @@ async function logout(req, res, next) {
   }
 }
 
+/**
+ * One-tap Demo Login for Judge Evaluation (Mode Demo)
+ * POST /api/auth/demo-login { role: 'owner' | 'trusted' }
+ */
+async function loginDemo(req, res, next) {
+  try {
+    const { role } = req.body;
+    const result = await authService.loginDemo(role);
+    res.json({
+      message: 'Login akun demo berhasil',
+      role: result.role,
+      user: result.user,
+      token: result.token,
+    });
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message });
+  }
+}
+
 module.exports = {
   register,
   verifyOtp,
   resendOtp,
   login,
   loginGoogle,
+  loginDemo,
   getMe,
   logout,
 };
