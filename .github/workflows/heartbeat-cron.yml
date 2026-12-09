@@ -1,0 +1,24 @@
+name: Heartbeat & Silent FCM Probe Cron
+
+on:
+  schedule:
+    - cron: '0 * * * *' # Every hour
+  workflow_dispatch:
+
+jobs:
+  check-heartbeats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Jeda backend heartbeat & silent FCM probe check
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BACKEND_URL: ${{ secrets.BACKEND_URL || 'https://jeda-backend.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not configured yet — skipping cron call."
+            exit 0
+          fi
+          curl --fail --silent --show-error \
+            -X POST "${BACKEND_URL}/api/devices/check-heartbeats" \
+            -H "X-Cron-Secret: ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
